@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bancarella Giochi</title>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+*{box-sizing:border-box;}
+
+body{
+  margin:0;
+  font-family:Arial;
+  min-height:100vh;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  flex-direction:column;
+  padding:20px;
+  background:linear-gradient(135deg,#43cea2,#185a9d);
+  color:white;
+  padding-top:60px;
+  text-align:center;
+}
+
+.page{display:none;width:100%;}
+.page.active{display:flex;flex-direction:column;align-items:center;}
+
+.card{
+  width:100%;
+  max-width:380px;
+  padding:20px;
+  border-radius:20px;
+  background:rgba(255,255,255,0.15);
+  backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,0.25);
+  margin-bottom:12px;
+  position:relative;
+  z-index:10;
+}
+
+input,button{
+  width:100%;
+  padding:12px;
+  border:none;
+  border-radius:10px;
+  margin-top:10px;
+  font-weight:bold;
+}
+
+button{
+  cursor:pointer;
+  background:white;
+  color:#185a9d;
+}
+
+button:active{transform:scale(.96);}
+
+.title{font-size:22px;font-weight:bold;}
+.subtitle{font-size:13px;opacity:0.9;}
+
+.item{
+  padding:8px;
+  margin:6px 0;
+  border-radius:10px;
+  background:rgba(255,255,255,0.12);
+  text-align:left;
+}
+
+.good{background:rgba(0,255,120,0.25);}
+.warn{background:rgba(255,215,0,0.35);}
+.bad{background:rgba(255,255,255,0.10);opacity:0.5;}
+
+#winnerBanner{
+  display:none;
+  position:fixed;
+  top:0;
+  left:0;
+  width:100%;
+  padding:15px;
+  font-size:22px;
+  font-weight:900;
+  background:linear-gradient(90deg,#ffcc00,#ff6600);
+  color:black;
+  z-index:9999;
+}
+
+#confettiCanvas{
+  position:fixed;
+  top:0;
+  left:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:1;
+}
+
+.bigName{font-size:42px;font-weight:900;}
+.bigPoints{font-size:70px;font-weight:900;color:#ffe66d;}
+
+.timer{
+  font-size:18px;
+  font-weight:bold;
+  margin-top:10px;
+}
+
+/* progress */
+.progress{
+  width:100%;
+  height:10px;
+  background:#ffffff33;
+  border-radius:10px;
+  overflow:hidden;
+  margin-top:10px;
+}
+.bar{
+  height:100%;
+  width:0%;
+  background:#ffe66d;
+  transition:width .25s;
+}
+
+.slogan{
+  font-size:12px;
+  margin-top:8px;
+  opacity:0.9;
+}
+</style>
+</head>
+
+<body>
+
+<div id="winnerBanner"></div>
+
+<audio id="successSound" src="https://www.soundjay.com/buttons/sounds/button-4.mp3"></audio>
+<audio id="winnerSound" src="https://assets.mixkit.co/active_storage/sfx/2018/2018-preview.mp3"></audio>
+
+<canvas id="confettiCanvas"></canvas>
+
+<!-- LOGIN -->
+<div id="loginPage" class="page active">
+
+  <div class="card">
+    <div class="title">🎉 Bancarella dei Giochi di Cartone</div>
+    <div class="slogan">🔥 Gioca. Vinci. Scala la classifica.</div>
+
+    <button onclick="startQR()">📷 Scansiona QR</button>
+    <input id="codice" placeholder="Inserisci codice">
+    <button onclick="cerca()">👀 Vedi punti</button>
+
+    <div id="qr-reader"></div>
+  </div>
+
+  <div class="card">
+    <div class="timer" id="timer">⏳ Estrazione tra ...</div>
+
+    <!-- 🔒 NON MODIFICATO -->
+    <div class="subtitle">
+      ⏳ Alle 21:00 la classifica si blocca e viene estratto il vincitore.<br>
+      🎉 Il primo viene annunciato con coriandoli.<br>
+      ⛔ Il vincitore deve essere presente entro le 22:00.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="title">🥇 Classifica</div>
+    <div id="classifica"></div>
+  </div>
+
+</div>
+
+<!-- USER -->
+<div id="userPage" class="page">
+
+  <div class="card">
+    <div id="userBox"></div>
+
+    <div class="progress">
+      <div class="bar" id="bar"></div>
+    </div>
+
+    <div class="slogan">🚀 Continua a giocare per sbloccare i livelli</div>
+
+    <button onclick="back()">⬅ Torna indietro</button>
+  </div>
+
+  <div class="card">
+    <div class="title">🏆 Premi</div>
+    <div id="premi"></div>
+  </div>
+
+</div>
+
+<script>
+
+const API="https://script.google.com/macros/s/AKfycbwR72MsdjjG_eh5fdjY9uw8XG7ZbiyVQ--fkbzD_m5_r0IZkFDvRwYk_3Ke11crS9A/exec";
+
+let cache=null;
+let scanner;
+let winnerShown=false;
+
+/* CACHE VELOCE */
+async function getUsers(){
+  if(cache) return cache;
+  let r=await fetch(API+"?type=utenti");
+  cache=await r.json();
+  setTimeout(()=>cache=null,4000);
+  return cache;
+}
+
+/* LEVEL */
+function level(p){
+  if(p>300) return "👑 LEGGENDA";
+  if(p>150) return "🏆 CAMPIONE";
+  if(p>50) return "🎮 GIOCATORE";
+  return "🆕 PRINCIPIANTE";
+}
+
+/* NOTIFICA */
+function notify(t){
+  let d=document.createElement("div");
+  d.innerText=t;
+  d.style.position="fixed";
+  d.style.bottom="20px";
+  d.style.left="50%";
+  d.style.transform="translateX(-50%)";
+  d.style.background="#000";
+  d.style.color="#fff";
+  d.style.padding="10px";
+  d.style.borderRadius="10px";
+  d.style.zIndex=99999;
+  document.body.appendChild(d);
+  setTimeout(()=>d.remove(),2000);
+}
+
+/* CAMERA PIÙ VELOCE */
+let cameras = [];
+
+async function startQR(){
+
+  scanner = new Html5Qrcode("qr-reader");
+
+  cameras = await Html5Qrcode.getCameras();
+
+  if(!cameras || cameras.length === 0){
+    alert("Nessuna fotocamera trovata");
+    return;
+  }
+
+  let camId =
+    document.getElementById("cameraSelect")?.value ||
+    cameras[0].id;
+
+  await scanner.start(
+    camId,
+    {
+      fps: 10,
+      qrbox: { width: 250, height: 250 }
+    },
+    txt => {
+
+      document.getElementById("codice").value = txt;
+
+      scanner.stop();
+
+      cerca();
+
+    },
+    () => {}
+  );
+
+  // riempi select automaticamente
+  const sel = document.getElementById("cameraSelect");
+
+  if(sel){
+    sel.innerHTML = "";
+
+    cameras.forEach(c=>{
+      sel.innerHTML += `<option value="${c.id}">${c.label}</option>`;
+    });
+  }
+}
+
+/* LOGIN VELOCE */
+async function cerca(){
+  let code=document.getElementById("codice").value.trim().toLowerCase();
+
+  let d=await getUsers();
+  let u=d.find(x=>String(x.ID).toLowerCase()==code);
+
+  if(!u){alert("Non trovato");return;}
+
+  navigator.vibrate?.(120);
+
+  document.getElementById("userBox").innerHTML=
+  `<div class="bigName">${u.NOME}</div>
+   <div class="bigPoints">${u.PUNTI} pt</div>
+   <div>${level(+u.PUNTI)}</div>`;
+
+  updateBar(u.PUNTI);
+  loadPremi(u.PUNTI);
+  openUser();
+}
+
+/* BAR */
+function updateBar(p){
+  document.getElementById("bar").style.width=Math.min(100,(p/300)*100)+"%";
+}
+
+/* CLASSIFICA */
+async function loadClassifica(){
+  let d=await getUsers();
+
+  let c=d.map(x=>({n:x.NOME,p:+x.PUNTI||0}))
+        .sort((a,b)=>b.p-a.p);
+
+  document.getElementById("classifica").innerHTML=
+    c.slice(0,10).map((x,i)=>
+      `<div class="item">${i+1}. ${x.n} (${x.p})</div>`
+    ).join("");
+}
+setInterval(loadClassifica,4000);
+loadClassifica();
+
+/* PREMI */
+async function loadPremi(p){
+  let r=await fetch(API+"?type=premi");
+  let d=await r.json();
+
+  document.getElementById("premi").innerHTML=
+  d.map(x=>{
+    let diff=x.PT-p;
+    let c=diff<=0?"good":diff<10?"warn":"bad";
+    return `<div class="item ${c}">${x.TESTO}</div>`;
+  }).join("");
+}
+
+/* TIMER (IDENTICO TESTO) */
+setInterval(()=>{
+  let n=new Date();
+  let e=new Date();
+  e.setHours(21,0,0,0);
+
+  let d=e-n;
+
+  let h=Math.floor(d/1000/60/60);
+  let m=Math.floor(d/1000/60)%60;
+  let s=Math.floor(d/1000)%60;
+
+  document.getElementById("timer").innerText=
+  `⏳ Estrazione tra ${h}h ${m}m ${s}s`;
+},1000);
+
+/* WINNER */
+async function checkWinner(){
+  let d=await getUsers();
+  let w=d.find(x=>x.WINNER==1);
+
+  if(!w) return;
+
+  document.getElementById("winnerBanner").style.display="block";
+  document.getElementById("winnerBanner").innerHTML=
+  `🏆 VINCITORE: ${w.NOME} • ${w.PUNTI}`;
+
+  if(!winnerShown){
+    winnerShown=true;
+    navigator.vibrate?.([200,100,200]);
+    notify("🏆 Vincitore!");
+  }
+}
+setInterval(checkWinner,3000);
+
+/* NAV */
+function openUser(){
+  loginPage.classList.remove("active");
+  userPage.classList.add("active");
+}
+function back(){
+  loginPage.classList.add("active");
+  userPage.classList.remove("active");
+}
+
+</script>
+
+</body>
+</html>
