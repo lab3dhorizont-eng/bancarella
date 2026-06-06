@@ -333,24 +333,35 @@ async function loadPremi(p){
   d.map(x=>{
     let diff=x.PT-p;
     let c=diff<=0?"good":diff<10?"warn":"bad";
-    return `<div class="item ${c}">${x.TESTO}</div>`;
+  return `<div class="item ${c}">
+  ${x.TESTO}
+  <br>
+  <small>⭐ ${x.PT} punti richiesti</small>
+</div>`;
   }).join("");
 }
 
-/* TIMER (IDENTICO TESTO) */
+/* TIMER */
 setInterval(()=>{
-  let n=new Date();
-  let e=new Date();
+
+  let n = new Date();
+
+  let e = new Date();
   e.setHours(21,0,0,0);
 
-  let d=e-n;
+  if(n >= e){
+    e.setDate(e.getDate() + 1);
+  }
 
-  let h=Math.floor(d/1000/60/60);
-  let m=Math.floor(d/1000/60)%60;
-  let s=Math.floor(d/1000)%60;
+  let d = e - n;
 
-  document.getElementById("timer").innerText=
+  let h = Math.floor(d / 1000 / 60 / 60);
+  let m = Math.floor(d / 1000 / 60) % 60;
+  let s = Math.floor(d / 1000) % 60;
+
+  document.getElementById("timer").innerText =
   `⏳ Estrazione tra ${h}h ${m}m ${s}s`;
+
 },1000);
 
 /* WINNER */
